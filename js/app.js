@@ -4,29 +4,25 @@ import { h, popover, ask } from './ui.js';
 import { openTask } from './editor.js';
 import { openSettings } from './settings.js';
 import { openCalendars } from './calendars.js';
-import { playIntro } from './hero.js';
+import { playIntro, skipIntro } from './hero.js';
 import { openAccount, syncLabel } from './account.js';
 import { renderSchedule } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
-import { renderCalendar } from './pages/calendar.js';
+import { renderCalendar, showMonth } from './pages/calendar.js';
 import { renderFlow, showBoard } from './pages/flow.js';
 
 window.openTask = openTask;
 db.init();
 const isNative = !!window.Capacitor?.isNativePlatform?.();
 // 外觀：主題色（黑／螢光綠）、字體（明體／黑體）
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const applyAccent = () => {
   const root = document.documentElement, m = db.meta();
   root.dataset.accent = m.accent || 'ink';
   root.dataset.font = m.font || 'serif';
-  const mode = m.mode || 'system';
-  root.dataset.theme = mode === 'system' ? (darkQuery.matches ? 'dark' : 'light') : mode;
-  try { localStorage.setItem('calapp.look', JSON.stringify({ a: root.dataset.accent, f: root.dataset.font, m: mode })); } catch {}
+  try { localStorage.setItem('calapp.look', JSON.stringify({ a: root.dataset.accent, f: root.dataset.font })); } catch {}
 };
 applyAccent();
 db.onChange(applyAccent);
-darkQuery.addEventListener('change', applyAccent);
 // 新版偵測：App 從背景回來時比對 version.json，有更新就重新載入（手機 App 常駐背景，不會自己重開）
 let loadedVersion = null;
 const fetchVersion = () => fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(j => j.v).catch(() => null);
@@ -130,10 +126,22 @@ swiper.append(...panels);
 app.replaceChildren(header, swiper, tabs);
 db.onChange(draw);
 draw();
-requestAnimationFrame(() => { goto(HOME, false); playIntro(app, synced); }); // 開場動畫等雲端任務載入好才開始
+// 手機 App 若是從桌面小工具打開，就跳過開場動畫直接到月曆
+const fromWidget = isNative ? import('./native.js').then(m => m.launchFromWidget()).catch(() => false) : Promise.resolve(false);
+requestAnimationFrame(async () => {
+  goto(HOME, false);
+  if (await fromWidget) skipIntro(app);
+  else playIntro(app, synced);
+});
 
 // 任務頁「流程」點下去：切到那張流程圖
 window.gotoBoard = id => { showBoard(id); draw(); goto(PAGES.findIndex(p => p[0] === 'flow')); };
 // 給手機返回鍵用：目前在哪一頁、回首頁
 window.appNav = { current: () => current, home: () => goto(HOME), HOME };
+// 桌面小工具：打開月曆的某個月／某一天
+window.showCalendar = (day, month) => {
+  showMonth(day, month);
+  draw();
+  goto(PAGES.findIndex(p => p[0] === 'calendar'), false);
+};
 addEventListener('resize', () => goto(current, false));

@@ -9,12 +9,14 @@
     android:orientation="vertical"
     android:padding="1dp">
 
+    <!-- 日期數字置中；今天由程式加上圓形底色 -->
     <TextView
         android:id="@+id/cell_day"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="end"
-        android:paddingRight="2dp"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="1dp"
+        android:gravity="center"
         android:textSize="10sp" />
 
     <LinearLayout

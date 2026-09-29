@@ -22,27 +22,40 @@ export function initNative() {
   const push = () => { clearTimeout(timer); timer = setTimeout(sendWidget, 800); };
   db.onChange(push);
   App.addListener('resume', push);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', push);
   push();
+
+  // App 開著時點小工具：直接切到月曆（點某一天就選到那天）
+  App.addListener('appUrlOpen', ({ url }) => openFromWidget(url));
+}
+
+// 點小工具的網址：catlandar://calendar?d=2026-09-29（某一天）或 ?m=2026-09（標題列）
+function openFromWidget(url) {
+  if (!url?.startsWith('catlandar://calendar')) return false;
+  const day = url.match(/[?&]d=(\d{4}-\d{2}-\d{2})/)?.[1], month = url.match(/[?&]m=(\d{4}-\d{2})/)?.[1];
+  document.querySelectorAll('.pop').forEach(p => p._close?.());
+  window.showCalendar(day, month);
+  return true;
+}
+
+// App 是被小工具叫起來的嗎？是的話跳過開場動畫直接開月曆
+export async function launchFromWidget() {
+  const res = await Promise.race([App.getLaunchUrl().catch(() => null), new Promise(r => setTimeout(r, 400))]);
+  return !!res?.url && openFromWidget(res.url);
 }
 
 function sendWidget() {
   const now = new Date();
   const from = ymd(new Date(now.getFullYear(), now.getMonth() - 3, 1));
   const to = ymd(new Date(now.getFullYear(), now.getMonth() + 5, 0));
-  // 小工具外觀跟 App 一樣
-  const m = db.meta();
-  const neon = m.accent === 'neon';
-  const mode = m.mode || 'system'; // light | dark | system
+  // 小工具外觀跟 App 的主題色一樣
+  const neon = db.meta().accent === 'neon';
   const days = {};
   for (const x of occurrences(db.tasks(x => !x.hide_cal), from, to).sort(db.sortByDate)) {
-    // 淺色、深色兩組顏色都給：「跟隨系統」時由小工具依手機目前的深淺挑
-    const [bg, fg] = taskColor(x, { neon, dark: false });
-    const [dbg, dfg] = taskColor(x, { neon, dark: true });
+    const [bg, fg] = taskColor(x);
     const end = (x.end_date || x.date) > to ? to : (x.end_date || x.date);
     // 跨日任務每一天都顯示
     for (let d = x.date < from ? from : x.date; d <= end; d = addDays(d, 1))
-      (days[d] ??= []).push([x.title, bg, fg, x.status === 'done' ? 1 : 0, dbg, dfg]);
+      (days[d] ??= []).push([x.title, bg, fg, x.status === 'done' ? 1 : 0]);
   }
-  Widget.update({ data: JSON.stringify({ mode, neon, days }) }).catch(() => {});
+  Widget.update({ data: JSON.stringify({ mode: 'light', neon, days }) }).catch(() => {});
 }

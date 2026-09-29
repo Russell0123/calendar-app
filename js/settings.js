@@ -30,8 +30,7 @@ export function openSettings() {
       sec('外觀',
         h('div', { class: 'look' },
           pick('主題色', 'accent', 'ink', [['ink', '黑', swatch('#2b2a27')], ['neon', '螢光綠', swatch('#3dff5c')]]),
-          pick('字體', 'font', 'serif', [['serif', '明體', h('span', { class: 'font-demo serif' }, '字')], ['sans', '黑體', h('span', { class: 'font-demo sans' }, '字')]]),
-          pick('深淺', 'mode', 'system', [['light', '淺色', swatch('#f1ede4')], ['dark', '深色', swatch('#1d1c1a')], ['system', '跟隨系統', swatch('linear-gradient(90deg,#f1ede4 50%,#1d1c1a 50%)')]]))),
+          pick('字體', 'font', 'serif', [['serif', '明體', h('span', { class: 'font-demo serif' }, '字')], ['sans', '黑體', h('span', { class: 'font-demo sans' }, '字')]]))),
 
       sec('刪除',
         h('label', { class: 'check' },

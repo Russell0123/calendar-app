@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.graphics.Typeface;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -67,6 +68,13 @@ public class CalendarWidget extends AppWidgetProvider {
         return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** 點小工具：打開 App 的月曆（App 端收到 catlandar://calendar?d=… 或 ?m=…） */
+    private static PendingIntent openCalendar(Context ctx, String query, int req) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("catlandar://calendar?" + query), ctx, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     private static String key(Calendar c) {
         return String.format(Locale.US, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
@@ -102,7 +110,6 @@ public class CalendarWidget extends AppWidgetProvider {
         int ink = dark ? 0xFFE8E3D8 : 0xFF2B2A27;
         int muted = dark ? 0xFF9A9387 : 0xFF8B8579;
         int line = dark ? 0xFF3A3833 : (neon ? 0xFFE1E4E1 : 0xFFDCD5C7);
-        int todayColor = neon ? (dark ? 0xFF5CF27A : 0xFF1F9E37) : (dark ? 0xFFD08A5A : 0xFFB0683A);
 
         Calendar now = Calendar.getInstance();
         String todayKey = key(now);
@@ -111,8 +118,8 @@ public class CalendarWidget extends AppWidgetProvider {
         first.add(Calendar.MONTH, p.getInt(KEY_OFFSET, 0));
         int month = first.get(Calendar.MONTH);
 
-        Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openApp = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String monthKey = String.format(Locale.US, "%04d-%02d", first.get(Calendar.YEAR), month + 1);
+        PendingIntent openApp = openCalendar(ctx, "m=" + monthKey, 0);
 
         RemoteViews root = new RemoteViews(pkg, R.layout.widget_calendar);
         root.setInt(R.id.widget_root, "setBackgroundColor", bg);
@@ -150,7 +157,9 @@ public class CalendarWidget extends AppWidgetProvider {
                 SpannableString num = new SpannableString(String.valueOf(c.get(Calendar.DAY_OF_MONTH)));
                 if (isToday) num.setSpan(new StyleSpan(Typeface.BOLD), 0, num.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 cell.setTextViewText(R.id.cell_day, num);
-                cell.setTextColor(R.id.cell_day, isToday ? todayColor : (out ? muted : ink));
+                // 今天：跟 App 一樣用實心圓圈標示（黑底／螢光綠底）
+                if (isToday) cell.setInt(R.id.cell_day, "setBackgroundResource", neon ? R.drawable.widget_today_neon : R.drawable.widget_today);
+                cell.setTextColor(R.id.cell_day, isToday ? (neon ? 0xFF0F2410 : 0xFFF1EDE4) : (out ? muted : ink));
 
                 cell.removeAllViews(R.id.cell_events);
                 JSONArray evs = days.optJSONArray(k);
@@ -179,7 +188,7 @@ public class CalendarWidget extends AppWidgetProvider {
                         cell.addView(R.id.cell_events, more);
                     }
                 }
-                cell.setOnClickPendingIntent(R.id.cell, openApp);
+                cell.setOnClickPendingIntent(R.id.cell, openCalendar(ctx, "d=" + k, 100 + w * 7 + d));
                 week.addView(R.id.week, cell);
                 c.add(Calendar.DAY_OF_MONTH, 1);
             }

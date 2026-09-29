@@ -31,13 +31,15 @@ export const heroFrame = () => frame;
 // 2 人物往上縮小，下方區塊跟著人物底部一起升上來（稍快一點，粗線切齊人物底部）
 // 3 人物走完約八成路徑時，右側日期從右邊滑入、上方工具列淡入
 // 4 到定位
-const HOLD = 300, DUR = 900; // HOLD：圖一至少停留的時間
+const HOLD = 120, WAIT = 800, DUR = 900; // HOLD：圖一至少停留；WAIT：等載入最多多久
 const inOut = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const out = t => 1 - Math.pow(1 - t, 3);
 const clamp = t => Math.max(0, Math.min(1, t));
 const L = (a, b, k) => a + (b - a) * k;
 
 // ready：App 的資料（雲端任務）載入完成的 promise
+export const skipIntro = app => app.classList.remove('intro-hide');
+
 export async function playIntro(app, ready = Promise.resolve()) {
   const parts = () => [app.querySelector('.panel-home .home-head'), app.querySelector('.panel-home .home-grid'), app.querySelector('.topbar'), app.querySelector('.pagetabs')];
   const finish = () => {
@@ -59,9 +61,9 @@ export async function playIntro(app, ready = Promise.resolve()) {
   Object.assign(big.style, { left: from.x + 'px', top: from.y + 'px', width: 1000 * s0 + 'px' });
   document.body.append(layer);
 
-  // 等字體、日期、任務都載入好才開始動（最多等 3 秒，沒網路也不會卡住）
+  // 等字體、日期、任務都載入好才開始動（最多等 0.8 秒；本機資料已經在，雲端同步晚到也會直接更新畫面）
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  await Promise.race([Promise.all([document.fonts?.ready, ready, wait(HOLD)]), wait(3000)]);
+  await Promise.race([Promise.all([document.fonts?.ready, ready, wait(HOLD)]), wait(WAIT)]);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); // 讓重繪後的版面先排好
 
   // 載入完才量最終位置（字體會影響版面）

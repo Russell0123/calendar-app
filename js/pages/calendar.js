@@ -9,6 +9,13 @@ let mode = 'month';
 let cursor = null, selected = null;
 let viewId = null;
 
+// 從桌面小工具打開：切到月曆的那個月（有給日期就選到那天）
+export function showMonth(day, month) {
+  mode = 'month';
+  cursor = (day || month || today()).slice(0, 7);
+  selected = day || (cursor === today().slice(0, 7) ? today() : selected);
+}
+
 export function renderCalendar(el) {
   const bar = h('div', { class: 'page-bar' },
     h('div', { class: 'seg' }, [['month', '月曆'], ['board', '看板']].map(([k, l]) =>
