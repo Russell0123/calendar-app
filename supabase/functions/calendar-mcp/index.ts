@@ -3,6 +3,7 @@
 // 連線網址：https://<project>.supabase.co/functions/v1/calendar-mcp/<個人金鑰>（舊格式 ?key= 也可以）
 // 資料寫進 records 表後，App 會透過即時同步馬上看到。
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { occurrences, addDays } from './repeat.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -471,17 +472,74 @@ async function handle(ctx: Ctx, m: Row) {
   }
 }
 
+// ---------- 提醒查詢（給 Discord bot 等外部程式輪詢用） ----------
+// GET …/calendar-mcp/<金鑰>/reminders?from=<ISO>&to=<ISO>
+// 回傳這段時間內該跳的提醒（規則跟手機 App 一樣：提前 N 分鐘、沒設時間用預設提醒時間、重複任務每一次分開算、已完成的不提醒）
+const LABEL: Record<number, string> = { 0: '現在', 10: '10 分鐘後', 60: '1 小時後', 180: '3 小時後', 1440: '明天', 2880: '後天', 4320: '3 天後', 10080: '1 週後' };
+const TW = 8 * 3600e3; // 台灣時間 UTC+8，沒有日光節約
+const twMs = (date: string, time: string) => { const [y, m, d] = date.split('-').map(Number), [hh, mm] = time.split(':').map(Number); return Date.UTC(y, m - 1, d, hh, mm) - TW; };
+const twDate = (ms: number) => new Date(ms + TW).toISOString().slice(0, 10);
+const twIso = (ms: number) => new Date(ms + TW).toISOString().slice(0, 19) + '+08:00';
+const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)}（${WEEK[new Date(d + 'T00:00:00Z').getUTCDay()]}）`;
+const fmtWhen = (t: Row) => {
+  let s = md(t.date) + (t.start_time ? ' ' + t.start_time : '');
+  if (t.end_date && t.end_date !== t.date) s += ' – ' + md(t.end_date) + (t.end_time ? ' ' + t.end_time : '');
+  else if (t.end_time) s += '–' + t.end_time;
+  return s;
+};
+
+async function reminders(uid: string, url: URL) {
+  const now = Date.now();
+  const parse = (k: string, def: number) => { const v = url.searchParams.get(k); const ms = v ? Date.parse(v) : NaN; return isNaN(ms) ? def : ms; };
+  const from = parse('from', now), to = Math.min(parse('to', from + 24 * 3600e3), from + 31 * 864e5); // 一次最多查 31 天
+  const d = await load(uid, ['tasks', 'tags', 'calendars', 'meta']);
+  const fallback = d.meta[0]?.default_remind_time || '09:00';
+  const tagName = new Map(d.tags.map(t => [t.id, t.name]));
+  const calName = new Map(d.calendars.map(c => [c.id, c.name]));
+  const orig = new Map(d.tasks.map(t => [t.id, t]));
+  const list = d.tasks.filter(t => t.date && (t.reminders?.length || t.remind_at?.length));
+  const out: Row[] = [];
+  // 提醒最多提前一週，所以任務日期往後多抓 8 天
+  for (const t of occurrences(list, twDate(from - 864e5), twDate(to + 8 * 864e5))) {
+    if (t.status === 'done') continue;
+    const at = twMs(t.date, t.start_time || fallback);
+    const add = (fire: number, tag: string, label: string) => {
+      if (fire < from || fire >= to) return;
+      out.push({
+        id: `${t.id}|${t._occ || ''}|${tag}`, // 同一則提醒永遠同一個 id，可用來避免重複發送
+        fire_at: twIso(fire), label, title: t.title, when: fmtWhen(t),
+        date: t.date, start_time: t.start_time || null, end_date: t.end_date || null, end_time: t.end_time || null,
+        calendar: calName.get(t.calendar_id) ?? null, tags: (t.tag_ids || []).map((x: string) => tagName.get(x)).filter(Boolean),
+        priority: t.priority || 0, notes: t.notes || '', task_id: t.id,
+      });
+    };
+    for (const before of t.reminders || []) add(at - before * 60e3, String(before), LABEL[before] ?? `${before} 分鐘後`);
+    // 指定時間的提醒只跟著原本那一次
+    if (!t._occ || t._occ === orig.get(t.id)?.date)
+      for (const a of t.remind_at || []) add(twMs(a.slice(0, 10), a.slice(11, 16)), 'at' + a, '提醒');
+  }
+  out.sort((a, b) => a.fire_at.localeCompare(b.fire_at));
+  return { from: twIso(from), to: twIso(to), timezone: TZ, reminders: out };
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   const url = new URL(req.url);
   const segs = url.pathname.split('/').filter(Boolean);
   // AI 客戶端連線前會探測 OAuth 設定；明確回 404 表示「不需要登入」
   if (segs.includes('.well-known')) return json({ error: 'not found' }, 404);
-  if (req.method !== 'POST') return json({ error: '請用 MCP 客戶端以 POST 連線' }, 405);
-
   // 金鑰放在路徑最後一段（…/calendar-mcp/cal_xxx）；也相容舊的 ?key= 與 Authorization: Bearer
   const key = segs.find(s => s.startsWith('cal_')) || url.searchParams.get('key')
     || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || null;
+
+  // 提醒查詢：GET …/<金鑰>/reminders
+  if (req.method === 'GET' && segs.at(-1) === 'reminders') {
+    const uid = await userFromKey(key);
+    if (!uid) return json({ error: '金鑰無效或已撤銷，請到 App 帳號頁重新產生' }, 401);
+    try { return json(await reminders(uid, url)); } catch (e) { return json({ error: String((e as Error).message || e) }, 500); }
+  }
+  if (req.method !== 'POST') return json({ error: '請用 MCP 客戶端以 POST 連線' }, 405);
+
   const uid = await userFromKey(key);
   if (!uid) return json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: '金鑰無效或已撤銷，請到 App 帳號頁重新產生' } }, 401);
 
