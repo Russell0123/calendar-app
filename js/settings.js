@@ -5,6 +5,7 @@ import { timeButton } from './pickers.js';
 import { openHelp } from './help.js';
 
 export const APP_VERSION = 'v1.0.0';
+const isNative = !!window.Capacitor?.isNativePlatform?.();
 
 export function openSettings() {
   const body = h('div', { class: 'page-body settings' });
@@ -25,6 +26,10 @@ export function openSettings() {
       sec('提醒',
         h('div', { class: 'row wrap' }, '沒設時間的任務，提醒以',
           timeButton(db.meta().default_remind_time || '09:00', v => db.setMeta({ default_remind_time: v || '09:00' }), { clearLabel: '恢復 09:00' }), '為準'),
+        // 手機跳出通知的開關（只影響這台裝置；鈴鐺通知列表照常記錄）
+        isNative ? h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: !db.meta().notify_off, onchange: e => db.setMeta({ notify_off: !e.target.checked }) }),
+          '手機跳出通知') : null,
         notifyRow()),
 
       sec('外觀',

@@ -6,6 +6,7 @@ import { openSettings } from './settings.js';
 import { openCalendars } from './calendars.js';
 import { playIntro, skipIntro } from './hero.js';
 import { openAccount, syncLabel } from './account.js';
+import { startInbox, bellButton } from './inbox.js';
 import { renderSchedule } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
 import { renderCalendar, showMonth } from './pages/calendar.js';
@@ -66,6 +67,7 @@ function renderHeader() {
     h('span', { class: 'spacer' }),
     h('button', { class: 'primary new-task', onclick: () => openTask(null) }, '＋ 任務'),
     accountButton(),
+    bellButton(),
     h('button', { class: 'icon gear', title: '設定', onclick: openSettings }, '⚙'));
 }
 
@@ -126,6 +128,8 @@ swiper.append(...panels);
 app.replaceChildren(header, swiper, tabs);
 db.onChange(draw);
 draw();
+// 鈴鐺通知列表：記下到時間的提醒，有新通知就更新右上角的數字
+startInbox();
 // 手機 App 若是從桌面小工具打開，就跳過開場動畫直接到月曆
 const fromWidget = isNative ? import('./native.js').then(m => m.launchFromWidget()).catch(() => false) : Promise.resolve(false);
 requestAnimationFrame(async () => {
