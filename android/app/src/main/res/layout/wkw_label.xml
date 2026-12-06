@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 左邊的時刻；高度由程式依小工具大小設定 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wkw_lbl"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:gravity="top|end"
+    android:includeFontPadding="false"
+    android:paddingRight="3dp"
+    android:textSize="8sp" />

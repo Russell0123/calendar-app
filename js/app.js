@@ -7,7 +7,7 @@ import { openCalendars } from './calendars.js';
 import { playIntro, skipIntro } from './hero.js';
 import { openAccount, syncLabel } from './account.js';
 import { startInbox, bellButton } from './inbox.js';
-import { renderSchedule, scheduleView } from './pages/schedule.js';
+import { renderSchedule, scheduleView, showWeek } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
 import { renderCalendar, showMonth } from './pages/calendar.js';
 import { renderFlow, showBoard } from './pages/flow.js';
@@ -144,6 +144,12 @@ requestAnimationFrame(async () => {
 window.gotoBoard = id => { showBoard(id); draw(); goto(PAGES.findIndex(p => p[0] === 'flow')); };
 // 給手機返回鍵用：目前在哪一頁、回首頁
 window.appNav = { current: () => current, home: () => goto(HOME), HOME };
+// 桌面小工具：打開週行程的某一週（App 目前是課表檢視也一樣切到那週）
+window.showSchedule = day => {
+  showWeek(day);
+  draw();
+  goto(PAGES.findIndex(p => p[0] === 'schedule'), false);
+};
 // 桌面小工具：打開月曆的某個月／某一天
 window.showCalendar = (day, month) => {
   showMonth(day, month);

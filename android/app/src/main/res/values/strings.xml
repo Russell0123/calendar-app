@@ -6,4 +6,6 @@
     <string name="custom_url_scheme">io.github.russell0123.calendar</string>
     <string name="widget_name">CATlandar 月曆</string>
     <string name="widget_desc">跟 App 一樣的月曆，顯示每天的任務</string>
+    <string name="widget_week_name">CATlandar 週行程</string>
+    <string name="widget_week_desc">跟 App 一樣的週行程，課程與排班依時間排列</string>
 </resources>

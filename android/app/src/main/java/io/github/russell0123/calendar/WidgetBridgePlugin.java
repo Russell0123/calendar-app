@@ -18,6 +18,7 @@ public class WidgetBridgePlugin extends Plugin {
         ctx.getSharedPreferences(CalendarWidget.PREFS, Context.MODE_PRIVATE)
             .edit().putString(CalendarWidget.KEY_DATA, data).apply();
         CalendarWidget.refreshAll(ctx);
+        WeekWidget.refreshAll(ctx);
         call.resolve();
     }
 }

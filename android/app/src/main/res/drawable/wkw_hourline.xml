@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 週行程小工具：每小時底部一條細線、左邊一條分隔線 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="bottom" android:height="0.5dp">
+        <shape><solid android:color="#40888478" /></shape>
+    </item>
+    <item android:gravity="left" android:width="0.5dp">
+        <shape><solid android:color="#40888478" /></shape>
+    </item>
+</layer-list>

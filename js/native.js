@@ -2,7 +2,9 @@
 import * as db from './db.js';
 import { registerPlugin } from '../vendor/capacitor.js';
 import { occurrences } from './repeat.js';
-import { taskColor, ymd, addDays } from './ui.js';
+import { taskColor, colorOf, ymd, addDays } from './ui.js';
+import { taskSegments, toMin } from './pages/schedule.js';
+import { PERIODS } from './periods.js';
 
 const App = registerPlugin('App');
 const Widget = registerPlugin('WidgetBridge');
@@ -28,14 +30,14 @@ export function initNative() {
   App.addListener('appUrlOpen', ({ url }) => openFromWidget(url));
 }
 
-// 點小工具的網址：catlandar://calendar?d=2026-09-29（某一天）或 ?m=2026-09（標題列）
+// 點小工具的網址：月曆 catlandar://calendar?d=2026-09-29（某一天）或 ?m=2026-09（標題列）；週行程 catlandar://schedule?d=…
 function openFromWidget(url) {
-  if (!url?.startsWith('catlandar://calendar')) return false;
-  const day = url.match(/[?&]d=(\d{4}-\d{2}-\d{2})/)?.[1], month = url.match(/[?&]m=(\d{4}-\d{2})/)?.[1];
-  document.querySelectorAll('.pop').forEach(p => p._close?.());
-  window.showCalendar(day, month);
-  return true;
+  const day = url?.match(/[?&]d=(\d{4}-\d{2}-\d{2})/)?.[1], month = url?.match(/[?&]m=(\d{4}-\d{2})/)?.[1];
+  if (url?.startsWith('catlandar://calendar')) { closePops(); window.showCalendar(day, month); return true; }
+  if (url?.startsWith('catlandar://schedule')) { closePops(); window.showSchedule(day); return true; }
+  return false;
 }
+const closePops = () => document.querySelectorAll('.pop').forEach(p => p._close?.());
 
 // App 是被小工具叫起來的嗎？是的話跳過開場動畫直接開月曆
 export async function launchFromWidget() {
@@ -57,5 +59,14 @@ function sendWidget() {
     for (let d = x.date < from ? from : x.date; d <= end; d = addDays(d, 1))
       (days[d] ??= []).push([x.title, bg, fg, x.status === 'done' ? 1 : 0]);
   }
-  Widget.update({ data: JSON.stringify({ mode: 'light', neon, days }) }).catch(() => {});
+  // 週行程小工具：每天有時間的任務（跨日的拆開），加上每週固定的課
+  const dates = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  const timed = {};
+  for (const x of occurrences(db.tasks(x => !x.hide_cal && x.start_time), from, to)) {
+    const bar = taskColor(x)[1];
+    taskSegments(x, dates, (i, s) => (timed[dates[i]] ??= []).push([s.a, s.b, x.title, bar, x.status === 'done' ? 1 : 0]), () => {});
+  }
+  const courses = db.mine('courses').map(c => [c.day, toMin(PERIODS[c.start][1]), toMin(PERIODS[c.end][2]), c.name, colorOf(db.get('tags', c.tag_id)?.color)[1]]);
+  Widget.update({ data: JSON.stringify({ mode: 'light', neon, days, week: { timed, courses } }) }).catch(() => {});
 }

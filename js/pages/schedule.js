@@ -19,6 +19,12 @@ export function courseTasks(c) {
 
 export const scheduleView = () => db.meta().schedule_view || 'week'; // week | timetable
 
+// 從桌面小工具打開：切到包含這一天的那週（沒給日期＝本週）
+export function showWeek(day) {
+  if (!day) { weekStart = null; return; }
+  weekStart = addDays(day, -((parseYmd(day).getDay() + 6) % 7));
+}
+
 export function renderSchedule(el) {
   const t = today();
   if (!weekStart) { const d = parseYmd(t); weekStart = addDays(t, -((d.getDay() + 6) % 7)); }
@@ -72,11 +78,11 @@ const viewSwitch = () => h('div', { class: 'seg' }, [['week', '週行程'], ['ti
   h('button', { class: scheduleView() === k ? 'on' : '', onclick: () => db.setMeta({ schedule_view: k }) }, l)));
 
 // ---------- 週行程：週一到週日 × 時間軸 ----------
-const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+export const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 // 一個任務在這週每一天佔的時段（跨日的打工、夜班會拆成兩天）；沒有時間的放「整天」列
-function taskSegments(x, days, push, pushAllDay) {
+export function taskSegments(x, days, push, pushAllDay) {
   const last = x.end_date && x.end_date > x.date ? x.end_date : x.date;
   if (!x.start_time) { days.forEach((d, i) => { if (d >= x.date && d <= last) pushAllDay(i, x); }); return; }
   const s = toMin(x.start_time);
