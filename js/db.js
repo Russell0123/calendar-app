@@ -23,6 +23,7 @@ function blank() {
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.error(e); } }
 function emit(local = true) { persist(); listeners.forEach(f => f()); if (local) localListeners.forEach(f => f()); }
 export const onChange = f => listeners.add(f);
+export const offChange = f => listeners.delete(f);
 export const onLocalChange = f => localListeners.add(f);
 const markDirty = (table, id) => { state.sync.dirty[table + '|' + id] = true; };
 
@@ -125,7 +126,16 @@ export function remove(table, id) {
 function stripTag(id) {
   for (const t of ['tasks', 'routines']) all(t, r => r.tag_ids?.includes(id)).forEach(r => rawPut(t, { id: r.id, tag_ids: r.tag_ids.filter(x => x !== id) }));
   all('views', v => v.filter?.tag_ids?.includes(id)).forEach(v => rawPut('views', { id: v.id, filter: { ...v.filter, tag_ids: v.filter.tag_ids.filter(x => x !== id) } }));
-  all('courses', c => c.tag_id === id).forEach(c => rawPut('courses', { id: c.id, tag_id: null }));
+  // 課程綁在科目標籤上：標籤刪掉，它的上課時段也一起刪
+  all('courses', c => c.tag_id === id).forEach(c => softDelete('courses', c.id));
+}
+
+// 改標籤名稱；課程原本用的是標籤名稱的話跟著改（另外取了全名的保留，例如標籤「化反」、課名「化學反應工程」）
+export function renameTag(id, name) {
+  const old = get('tags', id)?.name;
+  rawPut('tags', { id, name });
+  all('courses', c => c.tag_id === id && c.name === old).forEach(c => rawPut('courses', { id: c.id, name }));
+  emit();
 }
 
 // ---------- meta / 行事曆 ----------

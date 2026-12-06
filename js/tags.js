@@ -1,6 +1,7 @@
 // 標籤選擇器（仿 Notion）：搜尋、建立、點 ⋯ 改名／分組／顏色／刪除
 import * as db from './db.js';
 import { h, chip, popover, COLORS, canAutofocus } from './ui.js';
+import { SUBJECT, slotsOf, slotSummary, openSubject } from './subject.js';
 
 export function tagPicker(anchor, selected, onChange, onClose) {
   const root = h('div', { class: 'tagpick' });
@@ -87,7 +88,12 @@ export function tagPicker(anchor, selected, onChange, onClose) {
     const save = patch => { Object.assign(t, db.put('tags', { id: t.id, ...patch })); };
     // 分組：點選既有分組或輸入新分組（不用原生下拉，避免位置跑掉）
     const groupBox = h('div', { class: 'chips' });
-    const renderGroups = () => groupBox.replaceChildren(
+    // 「科目」分組的標籤＝一門課：顯示上課時段，點了進科目頁編輯
+    const courseBox = h('div', { class: 'field' });
+    const renderCourse = () => courseBox.replaceChildren(...(t.group === SUBJECT || slotsOf(t.id).length ? [
+      h('span', {}, '課程'),
+      h('button', { class: 'link course-link', onclick: () => { p.close(); openSubject(t.id); } }, (slotSummary(t.id) || '還沒有排課') + '　編輯 ›')] : []));
+    const renderGroups = () => (renderCourse(), groupBox.replaceChildren(
       h('span', { class: 'chip gpick' + (!t.group ? ' on' : ''), onclick: () => { save({ group: null }); renderGroups(); } }, '無'),
       ...groups.map(g => h('span', { class: 'chip gpick' + (t.group === g ? ' on' : ''), onclick: () => { save({ group: g }); renderGroups(); } }, g)),
       h('input', { class: 'gnew', placeholder: '＋ 新分組', onkeydown: e => {
@@ -95,7 +101,7 @@ export function tagPicker(anchor, selected, onChange, onClose) {
         if (e.key !== 'Enter' || !g) return;
         if (!groups.includes(g)) groups.push(g);
         save({ group: g }); renderGroups();
-      } }));
+      } })));
     renderGroups();
     const colors = h('div', { class: 'tp-colors' });
     const renderColors = () => colors.replaceChildren(...Object.entries(COLORS).map(([k, [bg, fg, label]]) =>
@@ -106,13 +112,15 @@ export function tagPicker(anchor, selected, onChange, onClose) {
     root.replaceChildren(
       h('div', { class: 'tp-edit' },
         h('button', { class: 'link', onclick: main }, '‹ 返回'),
-        h('label', { class: 'field' }, h('span', {}, '名稱'), h('input', { value: t.name, onchange: e => e.target.value.trim() && save({ name: e.target.value.trim() }) })),
+        h('label', { class: 'field' }, h('span', {}, '名稱'), h('input', { value: t.name, onchange: e => { const v = e.target.value.trim(); if (v) { db.renameTag(t.id, v); t.name = v; } } })),
         h('div', { class: 'field' }, h('span', {}, '分組'), groupBox),
+        courseBox,
         h('div', { class: 'field' }, h('span', {}, '顏色'), colors),
         h('button', { class: 'danger tp-del', onclick: () => {
           // 在按鈕上二次確認（跳確認框會讓浮動選單關掉）
           const btn = root.querySelector('.tp-del');
-          if (!btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = '再按一次確認刪除'; return; }
+          const n = slotsOf(t.id).length;
+          if (!btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = n ? `再按一次確認刪除（${n} 個上課時段也會刪除）` : '再按一次確認刪除'; return; }
           const i = selected.indexOf(t.id); if (i >= 0) selected.splice(i, 1);
           db.remove('tags', t.id); onChange?.(selected); main();
         } }, '刪除標籤')));

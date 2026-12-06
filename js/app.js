@@ -7,7 +7,7 @@ import { openCalendars } from './calendars.js';
 import { playIntro, skipIntro } from './hero.js';
 import { openAccount, syncLabel } from './account.js';
 import { startInbox, bellButton } from './inbox.js';
-import { renderSchedule } from './pages/schedule.js';
+import { renderSchedule, scheduleView } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
 import { renderCalendar, showMonth } from './pages/calendar.js';
 import { renderFlow, showBoard } from './pages/flow.js';
@@ -108,7 +108,9 @@ function goto(i, smooth = true) {
 }
 
 function renderTabs() {
-  tabs.replaceChildren(...PAGES.map(([, label], i) => h('button', { class: i === current ? 'on' : '', onclick: () => goto(i) }, label)));
+  // 最左頁的名稱跟著目前的檢視（週行程／課表）
+  const name = (k, label) => (k === 'schedule' && scheduleView() === 'week' ? '週行程' : label);
+  tabs.replaceChildren(...PAGES.map(([k, label], i) => h('button', { class: i === current ? 'on' : '', onclick: () => goto(i) }, name(k, label))));
 }
 
 swiper.addEventListener('scroll', () => {
