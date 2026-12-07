@@ -1,7 +1,7 @@
 // 鈴鐺通知列表：記下已經到時間的提醒，保留最近兩週
 // 只存在這台裝置（localStorage），不會同步到雲端；App 關著時跳的提醒，下次打開會補記
 import * as db from './db.js';
-import { h, popover, fmtDate, ymd } from './ui.js';
+import { h, popover, fmtDate, ymd, toast } from './ui.js';
 import { reminderList } from './reminders.js';
 import { icon } from './icons.js';
 
@@ -20,21 +20,25 @@ function save() {
   renderBell();
 }
 
-// 把上次檢查到現在之間到時間的提醒加進列表，並刪掉超過兩週的
+// 把上次檢查到現在之間到時間的提醒加進列表；任務或那一次已經刪掉（或超過兩週）的從列表拿掉
 export function refresh() {
   const now = Date.now();
   const from = Math.max(box.last ?? 0, now - KEEP);
+  const all = reminderList(now - KEEP, now + 1);  // 依目前資料，最近兩週應該跳過的所有提醒
+  const valid = new Set(all.map(r => r.key));
   const have = new Set(box.items.map(x => x.key));
   // 第一次使用時補上最近兩週的，但先當作已讀，不會一打開就一堆未讀
-  const fresh = reminderList(from, now + 1).filter(r => !have.has(r.key)).map(r => ({ ...r, read: box.last == null }));
+  const fresh = all.filter(r => r.at >= from && !have.has(r.key)).map(r => ({ ...r, read: box.last == null }));
   const before = box.items.length;
-  box.items = [...box.items, ...fresh].filter(x => x.at >= now - KEEP);
+  box.items = [...box.items.filter(x => valid.has(x.key)), ...fresh];
   box.last = now + 1;
   if (fresh.length || box.items.length !== before) save();
   else try { localStorage.setItem(KEY, JSON.stringify(box)); } catch {}
 }
 
-export function startInbox() {
+// ready：第一次雲端同步完成。先等它，免得用手機上還沒更新的舊資料（例如已在別台刪掉的任務）補記通知
+export async function startInbox(ready = Promise.resolve()) {
+  await Promise.race([ready, new Promise(r => setTimeout(r, 8000))]);
   refresh();
   setInterval(refresh, 30e3); // 開著的時候半分鐘檢查一次
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
@@ -61,7 +65,13 @@ function openInbox(anchor) {
   for (const x of items) {
     const d = ymd(new Date(x.at));
     if (d !== day) { day = d; list.append(h('div', { class: 'inbox-day' }, d === ymd(new Date()) ? '今天' : fmtDate(d))); }
-    list.append(h('div', { class: 'inbox-row' + (wasUnread.has(x.key) ? ' new' : ''), onclick: () => { p.close(); if (db.get('tasks', x.taskId)) window.openTask(x.taskId); } },
+    list.append(h('div', { class: 'inbox-row' + (wasUnread.has(x.key) ? ' new' : ''), onclick: () => {
+      p.close();
+      if (db.get('tasks', x.taskId)) return window.openTask(x.taskId);
+      // 任務已經刪除：直接從列表拿掉
+      box.items = box.items.filter(y => y.taskId !== x.taskId); save();
+      toast('這個任務已經刪除，已從通知列表移除');
+    } },
       h('span', { class: 'inbox-time' }, hm(x.at)),
       h('div', { class: 'inbox-main' }, h('div', { class: 'inbox-title' }, x.title || '（未命名）'), h('div', { class: 'inbox-body' }, x.body))));
   }

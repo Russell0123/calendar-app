@@ -131,7 +131,7 @@ app.replaceChildren(header, swiper, tabs);
 db.onChange(draw);
 draw();
 // 鈴鐺通知列表：記下到時間的提醒，有新通知就更新右上角的數字
-startInbox();
+startInbox(synced);
 // 手機 App 若是從桌面小工具打開，就跳過開場動畫直接到月曆
 const fromWidget = isNative ? import('./native.js').then(m => m.launchFromWidget()).catch(() => false) : Promise.resolve(false);
 requestAnimationFrame(async () => {
