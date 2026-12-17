@@ -30,8 +30,8 @@ meta：`current_calendar_id`、`default_remind_time`（沒設時間的任務以�
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| ltx | date, time, type(expense／income／transfer／repay), amount, currency?, fx?, cat, account, to_account?, title, note, splits[{name,amount}], person?, source, ref?, invoice? | 交易。splits＝代墊（自己負擔＝金額－代墊）；repay＝別人還錢 |
-| laccounts | name, kind, initial, order, archived | 帳戶；餘額＝initial＋收入／還款－支出±轉帳 |
+| ltx | date, time, type(expense／income／transfer), amount, currency?, fx?, cat, account, to_account?, title, note, splits[{name,amount,settled?}], source, ref?, invoice? | 交易。splits＝代墊標註「誰欠我」：統計與帳戶餘額都只算自己負擔（金額－代墊），不另記還款；settled＝已還 |
+| laccounts | name, kind, initial, order, archived | 帳戶；餘額＝initial＋收入－自己負擔的支出±轉帳 |
 | lcats | type, name, color, meal, order, archived | 一層分類；meal＝正餐（AI 判斷餐數用） |
 | lbudgets | month(''＝每月), cat(''＝總預算), amount | 預算 |
 | lreviews | kind(missing／check／meal／split), title, body, date, amount, tx_id?, draft?, choices?, status(open／answered／done), answer | 待確認：AI 每晚寫入、App 一鍵回答 |

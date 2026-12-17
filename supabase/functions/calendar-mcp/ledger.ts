@@ -1,4 +1,5 @@
 // 記帳工具（MCP）：跟行事曆共用 records 表，記帳資料綁帳號、不綁行事曆
+// 代墊只是標註（splits：誰欠我多少、settled＝已還），記帳與帳戶只算自己負擔的部分，不另記還款
 // 表：ltx 交易、laccounts 帳戶、lcats 分類、lbudgets 預算、lreviews 待確認、lsettings 設定、lseen 已看過的來源（只有 AI 用）
 type Row = Record<string, any>;
 type Ctx = { uid: string };
@@ -24,7 +25,7 @@ const DEFAULT_CATS: [string, string, string, string, boolean][] = [
 ];
 const DEFAULT_ACCOUNTS: [string, string, string][] = [['la_cash', '現金', 'cash'], ['la_post', '郵局', 'bank'], ['la_easy', '悠遊付', 'ewallet'], ['la_line', 'LINE Pay', 'ewallet']];
 const DEFAULT_SETTINGS = { id: 'ledger', ask_transfer: 3000, ask_meal_ratio: 2, ask_meal_min: 250, max_questions: 8 };
-const TYPES = ['expense', 'income', 'transfer', 'repay'];
+const TYPES = ['expense', 'income', 'transfer'];
 const KINDS = ['missing', 'check', 'meal', 'split'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
 
@@ -91,15 +92,14 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
     if (a.category !== undefined) m.cat = catId(d, a.category, a.type || m.type);
     if (a.account !== undefined) m.account = accId(d, a.account);
     if (a.to_account !== undefined) m.to_account = accId(d, a.to_account);
-    if (a.splits !== undefined) m.splits = (a.splits || []).filter((s: Row) => s?.name && Number(s.amount) > 0).map((s: Row) => ({ name: String(s.name).trim(), amount: Number(s.amount) }));
-    if (!TYPES.includes(m.type)) throw new Error('type 只能是 expense／income／transfer／repay');
+    if (a.splits !== undefined) m.splits = (a.splits || []).filter((s: Row) => s?.name && Number(s.amount) > 0).map((s: Row) => ({ name: String(s.name).trim(), amount: Number(s.amount), ...(s.settled ? { settled: true } : {}) }));
+    if (!TYPES.includes(m.type)) throw new Error('type 只能是 expense／income／transfer（別人還錢不用記，用 mark_owed_settled）');
     if (!DATE.test(m.date || '')) throw new Error('date 要是 YYYY-MM-DD');
     if (m.time && !TIME.test(m.time)) throw new Error('time 要是 HH:MM');
     if (!(m.amount > 0)) throw new Error('amount 要是正數');
     if ((m.type === 'expense' || m.type === 'income') && !m.cat) throw new Error('支出／收入要有 category');
     if (!m.account) m.account = d.laccounts.find(x => !x.archived)?.id || '';
     if (m.type === 'transfer' && (!m.to_account || m.to_account === m.account)) throw new Error('轉帳要有不同的 to_account');
-    if (m.type === 'repay' && !m.person) throw new Error('還款要有 person（誰還的）');
     if (m.currency === 'TWD') m.currency = '';
     if (m.currency && !(m.fx > 0)) throw new Error('外幣要有 fx（1 外幣 = ? 台幣）');
     if (m.type !== 'expense') m.splits = [];
@@ -142,7 +142,7 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
         keyword: { type: 'string', description: '搜尋名稱、備註、代墊人' }, limit: { type: 'integer', description: '預設 100，最多 500' } } } },
     { name: 'find_ledger_matches', description: '記帳對帳：找金額相同（±1 元）、日期相近（預設 ±2 天）的既有交易，判斷是不是已經記過。外幣用台幣金額比。',
       inputSchema: { type: 'object', required: ['amount', 'date'], properties: { amount: { type: 'number' }, date: { type: 'string' }, days: { type: 'integer' }, type: { type: 'string', enum: TYPES } } } },
-    { name: 'add_ledger', description: '記帳：新增交易。只在使用者明確說要記、或待確認被使用者回答「補記」時用；不確定的請用 add_reviews 問。category／account 用名稱。代墊用 splits；朋友還錢用 type=repay＋person。ref 填來源（gmail:<id>）避免重複。',
+    { name: 'add_ledger', description: '記帳：新增交易。只在使用者明確說要記、或待確認被使用者回答「補記」時用；不確定的請用 add_reviews 問。category／account 用名稱。幫別人付的用 splits 標註（記帳只算自己那份，不用另記還款）。ref 填來源（gmail:<id>）避免重複。',
       inputSchema: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['date', 'type', 'amount'], properties: TX_FIELDS } } } } },
     { name: 'update_ledger', description: '記帳：修改一筆交易（只給要改的欄位；splits 給了就整組取代）。',
       inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, ...TX_FIELDS } } },
@@ -155,8 +155,10 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
         date: { type: 'string' }, amount: { type: 'number' }, tx_id: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } },
         draft: { type: 'object', description: 'missing 用：預填的交易（date,time,type,amount,category,account,title,note,ref,invoice）', properties: TX_FIELDS },
         ref: { type: 'string', description: '去重用，例如 gmail:<id> 或 rule:meal-count:2026-12-16' } } } } } } },
-    { name: 'resolve_review', description: '記帳：處理完一張待確認（例如照使用者的文字回覆改好交易之後），標成 done。note 可記下你做了什麼。',
-      inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, note: { type: 'string' } } } },
+    { name: 'resolve_review', description: '記帳：處理完一張待確認，標成 done。在對話或語音裡問到使用者的答案時，把答案寫進 answer（App 就不會再顯示這張）；note 記你做了什麼。',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, answer: { type: 'string', description: '使用者的回答' }, note: { type: 'string' } } } },
+    { name: 'mark_owed_settled', description: '記帳：使用者說某人已經還錢了 → 把那筆帳上這個人的代墊標成已還（只是標註，不影響金額）。不給 tx_id 就把這個人所有未還的都標成已還。',
+      inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, tx_id: { type: 'string' } } } },
     { name: 'check_seen', description: '記帳對帳：檢查一批來源（gmail:<訊息id>、inv:<發票號碼>）是否已處理過。已記帳、已建待確認、已標記的都算。',
       inputSchema: { type: 'object', required: ['refs'], properties: { refs: { type: 'array', items: { type: 'string' } } } } },
     { name: 'mark_seen', description: '記帳對帳：把看過、不需要記帳或已對上的來源標記起來（廣告、登入通知、已對上的發票…），下次不再處理。',
@@ -174,8 +176,8 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
       const bal: Record<string, number> = {};
       d.laccounts.forEach(a => { bal[a.id] = Number(a.initial) || 0; });
       d.ltx.forEach(x => { const v = twd(x);
-        if (x.type === 'expense') bal[x.account] = (bal[x.account] || 0) - v;
-        else if (x.type === 'income' || x.type === 'repay') bal[x.account] = (bal[x.account] || 0) + v;
+        if (x.type === 'expense') bal[x.account] = (bal[x.account] || 0) - own(x);
+        else if (x.type === 'income' || x.type === 'repay') bal[x.account] = (bal[x.account] || 0) + v; // repay：舊資料相容
         else if (x.type === 'transfer') { bal[x.account] = (bal[x.account] || 0) - v; bal[x.to_account] = (bal[x.to_account] || 0) + v; } });
       const month = d.ltx.filter(x => x.date.startsWith(m));
       const byCat: Record<string, number> = {};
@@ -186,8 +188,8 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
       d.lbudgets.filter(b => b.month === m).forEach(b => { pick[b.cat || ''] = b; });
       const people = new Map<string, Row>();
       d.ltx.forEach(x => {
-        (x.splits || []).forEach((s: Row) => { const p = people.get(s.name) || { name: s.name, owe: 0, since: x.date }; p.owe += Number(s.amount) * (twd(x) / (Number(x.amount) || 1)); if (x.date < p.since) p.since = x.date; people.set(s.name, p); });
-        if (x.type === 'repay' && x.person) { const p = people.get(x.person) || { name: x.person, owe: 0, since: x.date }; p.owe -= twd(x); people.set(x.person, p); }
+        if (x.type !== 'expense') return;
+        (x.splits || []).filter((s: Row) => !s.settled).forEach((s: Row) => { const p = people.get(s.name) || { name: s.name, owe: 0, since: x.date }; p.owe += Number(s.amount) * (twd(x) / (Number(x.amount) || 1)); if (x.date < p.since) p.since = x.date; people.set(s.name, p); });
       });
       return {
         today: t, weekday: today().weekday,
@@ -300,9 +302,23 @@ export function ledgerModule({ load, save, getRow, nowIso, today }: Deps) {
 
     async resolve_review({ uid }, a) {
       const r = await getRow(uid, 'lreviews', a.id);
-      r.status = 'done'; r.resolution = a.note || r.resolution || ''; r.updated_at = nowIso();
+      r.status = 'done'; r.resolution = a.note || r.resolution || ''; if (a.answer) { r.answer = a.answer; r.answered_at = nowIso(); } r.updated_at = nowIso();
       await save(uid, 'lreviews', r);
       return { done: r.title };
+    },
+
+    async mark_owed_settled({ uid }, a) {
+      const d = await data(uid, ['ltx']);
+      const name = String(a.name || '').trim();
+      const ts = nowIso();
+      let n = 0;
+      for (const t of d.ltx.filter(x => x.type === 'expense' && (!a.tx_id || x.id === a.tx_id))) {
+        if (!(t.splits || []).some((s: Row) => s.name === name && !s.settled)) continue;
+        t.splits = t.splits.map((s: Row) => (s.name === name ? { ...s, settled: true } : s)); t.updated_at = ts;
+        await save(uid, 'ltx', t); n++;
+      }
+      if (!n) throw new Error(`找不到 ${name} 未還的代墊`);
+      return { settled: name, transactions: n };
     },
 
     async check_seen({ uid }, a) {
@@ -391,12 +407,12 @@ const pick = (r: Row, ks: string[]) => Object.fromEntries(ks.filter(k => r[k] !=
 
 const TX_FIELDS = {
   date: { type: 'string', description: 'YYYY-MM-DD' }, time: { type: 'string', description: 'HH:MM' },
-  type: { type: 'string', enum: TYPES, description: 'expense 支出／income 收入／transfer 自己帳戶間轉帳／repay 別人還我錢' },
+  type: { type: 'string', enum: TYPES, description: 'expense 支出／income 收入／transfer 自己帳戶間轉帳' },
   amount: { type: 'number', description: '原幣金額（正數）' }, currency: { type: 'string', description: '外幣才填，例如 JPY' }, fx: { type: 'number', description: '1 外幣 = ? 台幣' },
   category: { type: 'string', description: '分類名稱（支出／收入必填）' }, account: { type: 'string', description: '帳戶名稱' }, to_account: { type: 'string', description: '轉帳的轉入帳戶' },
   title: { type: 'string', description: '名稱／商家，例如「火鍋」「全家」' }, note: { type: 'string' },
-  splits: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, amount: { type: 'number' } } }, description: '代墊：幫誰付了多少（原幣）' },
-  person: { type: 'string', description: 'repay 用：誰還的' }, ref: { type: 'string', description: '來源，例如 gmail:<訊息id>' }, invoice: { type: 'string', description: '發票號碼' },
+  splits: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, amount: { type: 'number' }, settled: { type: 'boolean' } } }, description: '代墊標註：誰欠我多少（原幣）；記帳只算自己那份' },
+  ref: { type: 'string', description: '來源，例如 gmail:<訊息id>' }, invoice: { type: 'string', description: '發票號碼' },
 };
 
 // 連線時就給 AI 的簡短規則（完整準則用 get_ledger_guide）
@@ -404,7 +420,8 @@ export const LEDGER_INSTRUCTIONS = [
   '【記帳】這個連接器也管使用者的記帳本（同帳號所有行事曆共用一本）。',
   '記帳相關先呼叫 ledger_overview；要對帳、或要判斷該不該問使用者時，先呼叫 get_ledger_guide 取得完整行動準則並照做。',
   '原則：不確定的不要直接記，用 add_reviews 放進 App 的待確認卡片；使用者明確說要記的才用 add_ledger。',
-  '自己帳戶間的移動（例如郵局儲值到悠遊付）是 transfer；幫別人付的用 splits；朋友還錢用 repay。',
+  '自己帳戶間的移動（例如郵局儲值到悠遊付）是 transfer；幫別人付的用 splits 標註「誰欠我」，記帳只算自己那份；朋友還了用 mark_owed_settled。',
+  '使用者用語音或對話找你時，如果 ledger_overview 顯示有待確認（reviews.open），找適當時機一題一題口頭問，答案用 resolve_review（answer）寫回。',
   '提示範本：nightly_reconcile（每晚對帳）、chat_reconcile（跟使用者對帳）。',
 ].join('\n');
 
@@ -425,7 +442,7 @@ function guide(s: Row) {
 
 ## 每晚對帳流程
 1. ledger_overview（看門檻、基準、待確認數量）。
-2. list_reviews status=answered：使用者用文字回覆的，照回覆處理（例如「是三個人分」→ update_ledger 加 splits），完成後 resolve_review。
+2. list_reviews status=answered：使用者用文字回覆的，照回覆處理（例如「是三個人分」→ update_ledger 加 splits 標註誰欠我），完成後 resolve_review。
 3. 搜尋 Gmail 最近 2 天的消費相關信件；先用 check_seen 一次查一批 ref，處理過的跳過。
 4. 每一筆消費：find_ledger_matches（金額 ±1、日期 ±2 天）。
    - 對上了 → 必要時補資訊（update_ledger 加 invoice、title），mark_seen。
@@ -450,15 +467,26 @@ function guide(s: Row) {
 - body 寫來源和理由，例如「平常晚餐約 $150；郵局通知 12/16 21:03」。
 - choices 讓使用者一鍵回答；需要文字的不給 choices，使用者會在卡片裡回覆。
 
-## 對話對帳（使用者在對話裡找你）
-1. list_reviews（open＋answered）。
-2. 一次只問一題，附上你的建議；使用者回答後立刻用工具更新（add_ledger／update_ledger／resolve_review）。
-3. 使用者說「記一下 午餐 120」這類 → 直接 add_ledger（分類、帳戶用名稱；沒說帳戶就用最近常用的）。
-4. 全部處理完給一句總結。
+## 對話／語音對帳（使用者在對話或 Claude Duet 語音裡找你）
+App 裡沒回的待確認，要在對話或語音裡補問；使用者在 App 回答了的，不要再問。
+1. list_reviews（open＋answered）。open 的就是使用者還沒在 App 回答的。
+2. 找適當時機（使用者聊到記帳、錢、今天吃什麼，或主動問時）提起：「記帳那邊有 3 件事想確認，現在問嗎？」使用者說好再開始。
+3. 一次只問一題，語音要短：先講日期、名稱、金額，再問一句，附上你的猜測，例如「12/16 晚上全家 85 元，是晚餐還是點心？」
+4. 使用者回答後立刻寫回：
+   - 補記 → add_ledger，再 resolve_review（answer）。
+   - 哪一餐／改分類／改金額 → update_ledger，再 resolve_review（answer）。
+   - 幫別人付 → update_ledger 加 splits，再 resolve_review（answer）。
+   - 沒問題／不用記／已記過 → 直接 resolve_review（answer）。
+   App 就不會再顯示這張卡片。
+5. 使用者說「記一下 午餐 120」這類 → 直接 add_ledger（分類、帳戶用名稱；沒說帳戶就用最近常用的）。
+6. 使用者說「小明還我錢了」→ mark_owed_settled。
+7. 全部處理完給一句總結。
 
 ## 記帳規則
-- 金額正數；支出統計只算使用者自己負擔（扣掉 splits）。
-- transfer＝自己帳戶之間（儲值、轉到自己另一個帳戶）；repay＝別人還錢（person 必填）。
+- 金額正數；支出統計和帳戶餘額都只算使用者自己負擔（扣掉 splits）。
+- 代墊只是標註：一筆刷 1000、自己吃 200 → amount 1000＋splits 記誰欠多少，記帳只算 200；不要另外記還款或收入。
+- 有人欠錢超過 14 天，摘要裡提醒；使用者說還了就 mark_owed_settled。
+- transfer＝自己帳戶之間（儲值、轉到自己另一個帳戶）。
 - 外幣填 currency 和 fx。
 - 分類只有一層，用使用者現有的名稱；真的沒有才用 manage_ledger 新增。
 `;
