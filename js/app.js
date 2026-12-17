@@ -11,6 +11,8 @@ import { renderSchedule, scheduleView, showWeek } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
 import { renderCalendar, showMonth } from './pages/calendar.js';
 import { renderFlow, showBoard } from './pages/flow.js';
+import { renderLedger } from './ledger/page.js';
+import { openTx } from './ledger/editor.js';
 
 window.openTask = openTask;
 db.init();
@@ -49,8 +51,8 @@ const synced = import('./sync.js').then(s => { syncStatus = s.status; s.onStatus
   .catch(e => console.warn('同步未啟動', e))
   .finally(importHolidays);
 
-// 課表 ← 首頁 → 月曆／看板 → 流程圖
-const PAGES = [['schedule', '課表', renderSchedule], ['home', '首頁', renderHome], ['calendar', '月曆', renderCalendar], ['flow', '流程圖', renderFlow]];
+// 課表 ← 首頁 → 月曆／看板 → 流程圖 → 記帳
+const PAGES = [['schedule', '課表', renderSchedule], ['home', '首頁', renderHome], ['calendar', '月曆', renderCalendar], ['flow', '流程圖', renderFlow], ['ledger', '記帳', renderLedger]];
 const HOME = 1;
 
 const app = document.getElementById('app');
@@ -65,7 +67,9 @@ function renderHeader() {
   header.replaceChildren(
     h('button', { class: 'cal-switch', onclick: e => calMenu(e.currentTarget) }, h('span', {}, cal?.name ?? '行事曆'), h('span', { class: 'caret' }, '▾')),
     h('span', { class: 'spacer' }),
-    h('button', { class: 'primary new-task', onclick: () => openTask(null) }, '＋ 任務'),
+    PAGES[current]?.[0] === 'ledger'
+      ? h('button', { class: 'primary new-task', onclick: () => openTx(null) }, '＋ 記帳')
+      : h('button', { class: 'primary new-task', onclick: () => openTask(null) }, '＋ 任務'),
     accountButton(),
     bellButton(),
     h('button', { class: 'icon gear', title: '設定', onclick: openSettings }, '⚙'));
@@ -116,7 +120,7 @@ function renderTabs() {
 swiper.addEventListener('scroll', () => {
   if (!swiper.clientWidth) return; // 視窗縮到 0 寬（隱藏）時不要算出錯的頁數
   const i = Math.round(swiper.scrollLeft / swiper.clientWidth);
-  if (i !== current) { current = i; renderTabs(); }
+  if (i !== current) { current = i; renderTabs(); renderHeader(); }
 }, { passive: true });
 
 // 資料變動時重繪全部頁面，保留各頁捲動位置

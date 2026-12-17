@@ -1,9 +1,10 @@
 // 首頁：像助理的白板。今天的行程、任務、隨手記排在一起
 import * as db from '../db.js';
-import { h, taskRow, empty, today, addDays, parseYmd, WEEK, fmtDate, modal } from '../ui.js';
+import { h, taskRow, empty, today, addDays, parseYmd, WEEK, fmtDate, modal, toast } from '../ui.js';
 import { occurrences } from '../repeat.js';
 import { heroFrame } from '../hero.js';
 import { icon } from '../icons.js';
+import { parseQuick } from '../ledger/data.js';
 
 export function renderHome(el) {
   const t = today();
@@ -41,6 +42,14 @@ export function renderHome(el) {
     oninput: e => e.target.closest('.quick').classList.toggle('has', !!e.target.value) });
   const addToday = () => {
     const v = input.value.trim(); if (!v) return;
+    // 有金額（「午餐 120」「$80 飲品」）→ 記一筆帳，不變成任務
+    const q = parseQuick(v, { strict: true });
+    if (q) {
+      const d = new Date();
+      const row = db.put('ltx', { ...q, date: t, time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, source: 'manual' });
+      toast(`已記帳：${[db.get('lcats', row.cat)?.name, row.title].filter(Boolean).join(' ')} $${row.amount}`);
+      return;
+    }
     db.put('tasks', { title: v, notes: '', date: t, end_date: null, start_time: null, end_time: null, status: 'todo', priority: 0, tag_ids: [], reminders: [] });
     document.getElementById('quick')?.focus();
   };
