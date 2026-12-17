@@ -3,8 +3,11 @@ import { SEED } from './seed.js';
 
 const KEY = 'calapp.v2';
 // 除了 calendars 以外，每張表都有 calendar_id → 每個行事曆完全獨立
-export const TABLES = ['calendars', 'tags', 'tasks', 'links', 'boards', 'courses', 'routines', 'notes', 'views'];
-const SCOPED = TABLES.slice(1);
+export const TABLES = ['calendars', 'tags', 'tasks', 'links', 'boards', 'courses', 'routines', 'notes', 'views',
+  'ltx', 'laccounts', 'lcats', 'lbudgets', 'lreviews', 'lsettings'];
+const SCOPED = ['tags', 'tasks', 'links', 'boards', 'courses', 'routines', 'notes', 'views'];
+// 記帳（l 開頭）綁帳號、不綁行事曆：同一帳號所有行事曆共用一本帳
+export const LEDGER = ['ltx', 'laccounts', 'lcats', 'lbudgets', 'lreviews', 'lsettings'];
 
 let state;
 const listeners = new Set();      // 任何變動（畫面重繪）
@@ -104,6 +107,16 @@ function rawPut(table, row) {
   return r;
 }
 function softDelete(table, id) { const r = state[table][id]; if (r && !r.deleted_at) { r.deleted_at = now(); r.updated_at = r.deleted_at; markDirty(table, id); } }
+
+// 預設資料：用固定（很舊的）時間戳記寫入，雲端只要有任何版本都會蓋過它
+export function seed(rows, stamp) {
+  rows.forEach(([table, row]) => {
+    if (state[table][row.id]) return;
+    state[table][row.id] = { ...row, created_at: stamp, updated_at: stamp };
+    markDirty(table, row.id);
+  });
+  emit();
+}
 
 export function put(table, row) { const r = rawPut(table, row); emit(); return r; }
 export function putMany(table, rows) { rows.forEach(r => rawPut(table, r)); emit(); }
