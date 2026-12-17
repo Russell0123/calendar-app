@@ -11,7 +11,7 @@ import { renderSchedule, scheduleView, showWeek } from './pages/schedule.js';
 import { renderHome } from './pages/home.js';
 import { renderCalendar, showMonth } from './pages/calendar.js';
 import { renderFlow, showBoard } from './pages/flow.js';
-import { renderLedger } from './ledger/page.js';
+import { renderLedger, reviewBubble } from './ledger/page.js';
 import { openTx } from './ledger/editor.js';
 
 window.openTask = openTask;
@@ -51,8 +51,8 @@ const synced = import('./sync.js').then(s => { syncStatus = s.status; s.onStatus
   .catch(e => console.warn('同步未啟動', e))
   .finally(importHolidays);
 
-// 課表 ← 首頁 → 月曆／看板 → 流程圖 → 記帳
-const PAGES = [['schedule', '課表', renderSchedule], ['home', '首頁', renderHome], ['calendar', '月曆', renderCalendar], ['flow', '流程圖', renderFlow], ['ledger', '記帳', renderLedger]];
+// 課表 ← 首頁 → 月曆／看板 → 記帳 → 流程圖
+const PAGES = [['schedule', '課表', renderSchedule], ['home', '首頁', renderHome], ['calendar', '月曆', renderCalendar], ['ledger', '記帳', renderLedger], ['flow', '流程圖', renderFlow]];
 const HOME = 1;
 
 const app = document.getElementById('app');
@@ -67,6 +67,8 @@ function renderHeader() {
   header.replaceChildren(
     h('button', { class: 'cal-switch', onclick: e => calMenu(e.currentTarget) }, h('span', {}, cal?.name ?? '行事曆'), h('span', { class: 'caret' }, '▾')),
     h('span', { class: 'spacer' }),
+    // 記帳頁：新增鈕變成「＋ 記帳」，有待確認時上方浮出小泡泡
+    PAGES[current]?.[0] === 'ledger' ? reviewBubble() : null,
     PAGES[current]?.[0] === 'ledger'
       ? h('button', { class: 'primary new-task', onclick: () => openTx(null) }, '＋ 記帳')
       : h('button', { class: 'primary new-task', onclick: () => openTask(null) }, '＋ 任務'),

@@ -172,10 +172,13 @@ export function hbars(el, rows, { fmt = money, onPick } = {}) {
 }
 
 /** 圓環圖：rows = [{label, value, color}]；center = 中間的 HTML */
-export function donut(el, rows, { size = 220, thick = 0.3, center = '', fmt = money, onPick, empty = '沒有資料' } = {}) {
-  el.innerHTML = '';
-  el.classList.add('chart', 'donut');
+export function donut(host, rows, { size = 220, thick = 0.3, center = '', fmt = money, onPick, empty = '沒有資料' } = {}) {
+  // 畫在內層固定寬度的元素上，外層容器保持原本寬度，才能置中
+  host.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'chart donut';
   el.style.width = size + 'px';
+  host.appendChild(el);
   const total = rows.reduce((s, r) => s + Math.max(0, r.value), 0);
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
