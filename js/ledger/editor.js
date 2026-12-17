@@ -4,7 +4,7 @@ import { h, modal, toast, confirmDelete, colorOf, canAutofocus } from '../ui.js'
 import { selectButton, dateButton, timeButton } from '../pickers.js';
 import * as L from './data.js';
 
-const TYPES = [['expense', '支出'], ['income', '收入'], ['transfer', '轉帳'], ['repay', '還款']];
+const TYPES = [['expense', '支出'], ['income', '收入'], ['transfer', '轉帳']];
 const CURS = ['TWD', 'JPY', 'USD', 'EUR', 'KRW', 'CNY', 'HKD', 'THB'];
 const pad = n => String(n).padStart(2, '0');
 const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -26,7 +26,7 @@ export function openTx(tx, preset = {}, opts = {}) {
   const isNew = !tx;
   const d = tx ? structuredClone(tx) : {
     type: 'expense', amount: '', date: L.today(), time: nowTime(), cat: '', account: L.lastAccount(), to_account: '',
-    title: '', note: '', splits: [], person: '', currency: '', fx: '', source: 'manual', ...preset,
+    title: '', note: '', splits: [], currency: '', fx: '', source: 'manual', ...preset,
   };
   d.splits ??= [];
   if (isNew && !d.cat && d.type === 'expense') d.cat = L.guessMealCat();
@@ -80,9 +80,8 @@ export function openTx(tx, preset = {}, opts = {}) {
   function renderProps() {
     const people = L.people().map(p => p.name);
     props.replaceChildren(
-      prop(d.type === 'transfer' ? '轉出' : d.type === 'repay' ? '存入' : '帳戶', selectButton(accOpts(), d.account, v => { d.account = v; })),
+      prop(d.type === 'transfer' ? '轉出' : '帳戶', selectButton(accOpts(), d.account, v => { d.account = v; })),
       d.type === 'transfer' ? prop('轉入', selectButton([['', '選擇帳戶'], ...accOpts()], d.to_account || '', v => { d.to_account = v; })) : null,
-      d.type === 'repay' ? prop('誰還的', h('input', { value: d.person || '', list: 'l-people', placeholder: '名字', oninput: e => { d.person = e.target.value; } })) : null,
       prop('時間', h('div', { class: 'row' }, dateButton(d.date, v => { d.date = v || L.today(); }, { clearable: false }), timeButton(d.time, v => { d.time = v || ''; }))),
       prop('名稱', h('input', { value: d.title || '', placeholder: L.cat(d.cat)?.name || '', list: 'l-titles', oninput: e => { d.title = e.target.value; } })),
       prop('備註', h('input', { value: d.note || '', oninput: e => { d.note = e.target.value; } })),
@@ -90,19 +89,20 @@ export function openTx(tx, preset = {}, opts = {}) {
       h('datalist', { id: 'l-people' }, people.map(n => h('option', { value: n }))),
       h('datalist', { id: 'l-titles' }, [...new Set(L.txs().map(t => t.title).filter(Boolean))].slice(-150).map(n => h('option', { value: n }))));
   }
-  // 代墊：幫誰付了多少；自己負擔＝總額 − 代墊
+  // 代墊：只是標註「誰欠我多少」；記帳只算自己負擔＝總額 − 代墊，不另記還款
   let splitOpen = opts.focusSplit || d.splits.length > 0;
   function renderSplits() {
     const show = d.type === 'expense';
     splitBox.hidden = !show;
     if (!show) return;
-    if (!splitOpen) { splitBox.replaceChildren(h('button', { type: 'button', class: 'add', onclick: () => { splitOpen = true; if (!d.splits.length) d.splits.push({ name: '', amount: '' }); renderSplits(); } }, '＋ 代墊（幫別人付）')); return; }
+    if (!splitOpen) { splitBox.replaceChildren(h('button', { type: 'button', class: 'add', onclick: () => { splitOpen = true; if (!d.splits.length) d.splits.push({ name: '', amount: '' }); renderSplits(); } }, '＋ 有人欠我')); return; }
     const people = L.people().map(p => p.name);
     splitBox.replaceChildren(
-      h('div', { class: 'block-h' }, '代墊'),
+      h('div', { class: 'block-h' }, '誰欠我'),
       ...d.splits.map((s, i) => h('div', { class: 'row l-split' },
         h('input', { class: 'grow', value: s.name, placeholder: '名字', list: 'l-people', oninput: e => { s.name = e.target.value; } }),
         h('input', { class: 'l-split-amt', inputmode: 'decimal', value: s.amount, placeholder: '金額', oninput: e => { s.amount = e.target.value; renderSplitSum(); } }),
+        h('label', { class: 'small row l-settled' }, h('input', { type: 'checkbox', checked: !!s.settled, onchange: e => { s.settled = e.target.checked; } }), '已還'),
         h('button', { type: 'button', class: 'icon', 'aria-label': '移除', onclick: () => { d.splits.splice(i, 1); renderSplits(); } }, '✕'))),
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'link', onclick: () => { d.splits.push({ name: '', amount: '' }); renderSplits(); } }, '＋ 一位'),
@@ -117,7 +117,7 @@ export function openTx(tx, preset = {}, opts = {}) {
   }
   function renderSplitSum() {
     const lent = d.splits.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-    splitSum.textContent = d.splits.length ? `自己負擔 ${L.money(evalAmt() - lent)}` : '';
+    splitSum.textContent = d.splits.length ? `記帳只算自己的 ${L.money(evalAmt() - lent)}` : '';
   }
   function renderAll() { renderType(); renderCats(); renderProps(); renderSplits(); renderFx(); }
 
@@ -126,15 +126,14 @@ export function openTx(tx, preset = {}, opts = {}) {
     if (!(amt > 0)) return toast('請輸入金額');
     if ((d.type === 'expense' || d.type === 'income') && !d.cat) return toast('請選分類');
     if (d.type === 'transfer' && (!d.to_account || d.to_account === d.account)) return toast('請選不同的轉入帳戶');
-    if (d.type === 'repay' && !d.person?.trim()) return toast('請填誰還的');
     if (d.currency && !(Number(fx.value) > 0)) return toast('請填匯率');
-    const splits = d.type === 'expense' ? d.splits.filter(s => s.name.trim() && Number(s.amount) > 0).map(s => ({ name: s.name.trim(), amount: Number(s.amount) })) : [];
+    const splits = d.type === 'expense' ? d.splits.filter(s => s.name.trim() && Number(s.amount) > 0).map(s => ({ name: s.name.trim(), amount: Number(s.amount), ...(s.settled ? { settled: true } : {}) })) : [];
     if (splits.reduce((s, x) => s + x.amount, 0) > amt + 0.01) return toast('代墊金額超過總額');
     if (d.currency) localStorage.setItem('ledger.fx.' + d.currency, fx.value);
     const row = {
       id: tx?.id, date: d.date, time: d.time || '', type: d.type, amount: amt, cat: d.type === 'expense' || d.type === 'income' ? d.cat : '',
       account: d.account, to_account: d.type === 'transfer' ? d.to_account : '', title: (d.title || '').trim(), note: (d.note || '').trim(),
-      splits, person: d.type === 'repay' ? d.person.trim() : '', currency: d.currency || '', fx: d.currency ? Number(fx.value) : '',
+      splits, currency: d.currency || '', fx: d.currency ? Number(fx.value) : '',
     };
     if (isNew) { row.source = d.source || 'manual'; if (d.ref) row.ref = d.ref; if (d.invoice) row.invoice = d.invoice; }
     const saved = db.put('ltx', row);

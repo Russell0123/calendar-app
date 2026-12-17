@@ -1,7 +1,7 @@
 // 記帳資料：查詢、統計、預設分類／帳戶、代墊
 // 資料表（都綁帳號、不綁行事曆）：
-//   ltx       交易   date time type(expense|income|transfer|repay) amount currency? fx? cat account to_account?
-//                    title note splits?[{name,amount}] person?（還款人） source ref? invoice?
+//   ltx       交易   date time type(expense|income|transfer) amount currency? fx? cat account to_account?
+//                    title note splits?[{name,amount,settled?}]（代墊標註：別人欠我，不另記進出帳） source ref? invoice?
 //   lcats     分類   type(expense|income) name color meal?(早午晚餐等，給 AI 判斷餐數) order archived
 //   laccounts 帳戶   name kind initial order archived
 //   lbudgets  預算   month(''＝每月) cat(''＝總預算) amount
@@ -69,24 +69,34 @@ export function balances() {
   db.all('laccounts').forEach(a => { bal[a.id] = Number(a.initial) || 0; });
   txs().forEach(t => {
     const a = twd(t);
-    if (t.type === 'expense') bal[t.account] = (bal[t.account] || 0) - a;
+    // 代墊只是標註：帳戶只扣自己負擔的部分，別人還錢也不另記
+    if (t.type === 'expense') bal[t.account] = (bal[t.account] || 0) - ownOf(t);
     else if (t.type === 'income' || t.type === 'repay') bal[t.account] = (bal[t.account] || 0) + a;
     else if (t.type === 'transfer') { bal[t.account] = (bal[t.account] || 0) - a; bal[t.to_account] = (bal[t.to_account] || 0) + a; }
   });
   return bal;
 }
 
-// ---------- 代墊：誰還欠我多少 ----------
+// ---------- 代墊：誰還欠我多少（只是標註；勾「已還」就不再列入） ----------
 export function people() {
   const map = new Map();
-  const get = name => { if (!map.has(name)) map.set(name, { name, lent: 0, repaid: 0, items: [] }); return map.get(name); };
-  txs().forEach(t => {
+  txs(t => t.type === 'expense').forEach(t => {
     const ratio = twd(t) / (Number(t.amount) || 1);
-    (t.splits || []).forEach(s => { if (!s.name) return; const p = get(s.name.trim()); p.lent += (Number(s.amount) || 0) * ratio; p.items.push({ t, amount: (Number(s.amount) || 0) * ratio, kind: 'lent' }); });
-    if (t.type === 'repay' && t.person) { const p = get(t.person.trim()); p.repaid += twd(t); p.items.push({ t, amount: twd(t), kind: 'repay' }); }
+    (t.splits || []).forEach((sp, i) => {
+      if (!sp.name) return;
+      const name = sp.name.trim();
+      if (!map.has(name)) map.set(name, { name, owe: 0, settled: 0, items: [] });
+      const p = map.get(name), amt = (Number(sp.amount) || 0) * ratio;
+      if (sp.settled) p.settled += amt; else p.owe += amt;
+      p.items.push({ t, i, amount: amt, settled: !!sp.settled });
+    });
   });
-  return [...map.values()].map(p => ({ ...p, owe: Math.round((p.lent - p.repaid) * 100) / 100 }))
-    .sort((a, b) => b.owe - a.owe || a.name.localeCompare(b.name));
+  return [...map.values()].map(p => ({ ...p, owe: Math.round(p.owe * 100) / 100 })).sort((a, b) => b.owe - a.owe || a.name.localeCompare(b.name));
+}
+/** 把某一筆的某個代墊標成已還／未還 */
+export function setSettled(t, i, settled) {
+  const splits = (t.splits || []).map((x, j) => (j === i ? { ...x, settled } : x));
+  db.put('ltx', { id: t.id, splits });
 }
 
 // ---------- 預算 ----------
@@ -111,15 +121,16 @@ export const money = (n, sign = false) => {
   const s = Math.abs(n).toLocaleString('zh-TW', { maximumFractionDigits: 2 });
   return (n < 0 ? '−' : sign && n > 0 ? '+' : '') + '$' + s;
 };
-export const txTitle = t => t.title || (t.type === 'transfer' ? '轉帳' : t.type === 'repay' ? `${t.person || ''}還款` : cat(t.cat)?.name || '未分類');
+export const txTitle = t => t.title || (t.type === 'transfer' ? '轉帳' : cat(t.cat)?.name || '未分類');
 
 // ---------- 首頁快速輸入：「午餐 120」「$80 飲品」「晚餐120 現金」 ----------
 // 有金額才算記帳；分類名稱出現在文字裡就用那個分類，帳戶名稱同理
 // strict：沒有 $／元／塊、也沒提到分類或帳戶名稱時不算記帳（避免「讀第5章」變成一筆帳）
 export function parseQuick(text, { strict = false } = {}) {
   const s = String(text || '').trim();
-  // 取最後一個數字當金額（「7-11 午餐 120」→ 120），前面可以有 $，後面可以有 元／塊
-  const nums = [...s.matchAll(/(?:NT\$|\$|＄)?\s*(\d+(?:\.\d+)?)\s*(?:元|塊)?/gi)];
+  // 取最後一個「獨立」的數字當金額（「7-11 午餐 120」→ 120），前面可以有 $，後面可以有 元／塊；
+  // 數字後面緊接著文字的是名稱的一部分（「50嵐」「7-11」的 7），不算
+  const nums = [...s.matchAll(/(?:NT\$|\$|＄)?\s*(\d+(?:\.\d+)?)\s*(?:元|塊)?(?=$|[\s,，。])/gi)];
   if (!nums.length) return null;
   const m = nums[nums.length - 1];
   const amount = Number(m[1]);
