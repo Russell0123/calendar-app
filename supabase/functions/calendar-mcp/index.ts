@@ -4,6 +4,7 @@
 // 資料寫進 records 表後，App 會透過即時同步馬上看到。
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { occurrences, addDays } from './repeat.ts';
+import { ledgerModule, LEDGER_INSTRUCTIONS } from './ledger.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -396,6 +397,11 @@ const HANDLERS: Record<string, (c: Ctx, a: Row) => Promise<unknown>> = {
   },
 };
 
+// ---------- 記帳（ledger.ts） ----------
+const LEDGER = ledgerModule({ load, save, getRow, nowIso, today });
+(TOOLS as unknown[]).push(...LEDGER.TOOLS);
+Object.assign(HANDLERS, LEDGER.HANDLERS);
+
 // 課程欄位：星期 1–7 → 0–6（週日＝0）；節次標籤 → 索引
 function applyCourse(c: Row, a: Row, isNew: boolean) {
   if (a.weekday !== undefined) {
@@ -437,6 +443,8 @@ const INSTRUCTIONS = [
   '課表：課程 id 在 get_calendar_info 的 courses 裡；每門課連一個「科目」標籤，想改簡稱用 save_tag 的 new_name。',
   '一個帳號可以有多個行事曆；使用者沒指定時用第一個，指定時在 calendar 參數填行事曆名稱。',
   '完成後用一兩句話告訴使用者做了什麼。',
+  '',
+  LEDGER_INSTRUCTIONS,
 ].join('\n');
 
 // ---------- MCP（Streamable HTTP，無狀態、直接回 JSON） ----------
@@ -450,14 +458,17 @@ async function handle(ctx: Ctx, m: Row) {
     case 'initialize':
       return ok(id, {
         protocolVersion: params?.protocolVersion || '2025-06-18',
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, prompts: {} },
         serverInfo: { name: 'calendar-app', version: '1.0.0' },
         instructions: INSTRUCTIONS,
       });
     case 'ping': return ok(id, {});
     case 'tools/list': return ok(id, { tools: TOOLS });
     case 'resources/list': return ok(id, { resources: [] });
-    case 'prompts/list': return ok(id, { prompts: [] });
+    case 'prompts/list': return ok(id, { prompts: LEDGER.PROMPTS });
+    case 'prompts/get':
+      try { return ok(id, await LEDGER.getPrompt(ctx.uid, params?.name)); }
+      catch (e) { return fail(id, -32602, (e as Error).message); }
     case 'tools/call': {
       const fn = HANDLERS[params?.name];
       if (!fn) return fail(id, -32602, `沒有這個工具：${params?.name}`);

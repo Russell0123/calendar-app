@@ -22,3 +22,23 @@
 | views | name, group?, filter{tag_ids[], range, status} | 看板視圖；有 group＝分欄，否則列表。篩選：同分組 OR、跨分組 AND |
 
 meta：`current_calendar_id`、`default_remind_time`（沒設時間的任務以此時間提醒）。
+
+## 記帳（v3 新增）
+
+記帳資料**綁帳號、不綁行事曆**：同一個帳號的所有行事曆共用一本帳；換帳號登入就是另一本。
+表名以 `l` 開頭，同樣存在 Supabase `records` 表（tbl 欄位），不需要改資料庫。
+
+| 表 | 主要欄位 | 說明 |
+|---|---|---|
+| ltx | date, time, type(expense／income／transfer／repay), amount, currency?, fx?, cat, account, to_account?, title, note, splits[{name,amount}], person?, source, ref?, invoice? | 交易。splits＝代墊（自己負擔＝金額－代墊）；repay＝別人還錢 |
+| laccounts | name, kind, initial, order, archived | 帳戶；餘額＝initial＋收入／還款－支出±轉帳 |
+| lcats | type, name, color, meal, order, archived | 一層分類；meal＝正餐（AI 判斷餐數用） |
+| lbudgets | month(''＝每月), cat(''＝總預算), amount | 預算 |
+| lreviews | kind(missing／check／meal／split), title, body, date, amount, tx_id?, draft?, choices?, status(open／answered／done), answer | 待確認：AI 每晚寫入、App 一鍵回答 |
+| lsettings | id='ledger', ask_transfer, ask_meal_ratio, ask_meal_min, max_questions | AI 提問門檻 |
+| lseen | id='seen-YYYY-MM', refs[] | AI 已處理過的來源（Gmail 信件、發票），App 不讀 |
+
+預設分類、帳戶、設定用固定 id（lc_*、la_*、ledger）和 1970 時間戳記寫入：雲端任何版本都會蓋過，多台裝置不會重複。
+
+AI 連接器（calendar-mcp）的記帳工具在 `supabase/functions/calendar-mcp/ledger.ts`；
+行動準則由 `get_ledger_guide` 工具與 `nightly_reconcile`／`chat_reconcile` 提示範本提供，連線時的簡短規則附在 initialize 的 instructions。
