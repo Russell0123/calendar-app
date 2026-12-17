@@ -115,7 +115,8 @@ export const txTitle = t => t.title || (t.type === 'transfer' ? '轉帳' : t.typ
 
 // ---------- 首頁快速輸入：「午餐 120」「$80 飲品」「晚餐120 現金」 ----------
 // 有金額才算記帳；分類名稱出現在文字裡就用那個分類，帳戶名稱同理
-export function parseQuick(text) {
+// strict：沒有 $／元／塊、也沒提到分類或帳戶名稱時不算記帳（避免「讀第5章」變成一筆帳）
+export function parseQuick(text, { strict = false } = {}) {
   const s = String(text || '').trim();
   // 取最後一個數字當金額（「7-11 午餐 120」→ 120），前面可以有 $，後面可以有 元／塊
   const nums = [...s.matchAll(/(?:NT\$|\$|＄)?\s*(\d+(?:\.\d+)?)\s*(?:元|塊)?/gi)];
@@ -128,6 +129,7 @@ export function parseQuick(text) {
   const pool = cats(isIncome ? 'income' : 'expense');
   const c = pool.filter(x => rest.includes(x.name)).sort((a, b) => b.name.length - a.name.length)[0];
   const a = accounts().filter(x => rest.includes(x.name)).sort((p, q) => q.name.length - p.name.length)[0];
+  if (strict && !/[\$＄元塊]|NT/i.test(s) && !c && !a) return null;
   let title = rest;
   if (c) title = title.replace(c.name, '');
   if (a) title = title.replace(a.name, '');
